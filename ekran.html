@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optimize Ekran Kaydı Uygulaması</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background-color: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .settings {
+            margin-bottom: 20px;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 8px;
+        }
+        .control-panel {
+            display: flex;
+            justify-content: center;
+            gap: 15px;
+            margin: 20px 0;
+        }
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 5px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        #startBtn {
+            background-color: #4CAF50;
+            color: white;
+        }
+        #stopBtn {
+            background-color: #f44336;
+            color: white;
+            display: none;
+        }
+        #settingsBtn {
+            background-color: #2196F3;
+            color: white;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        .status {
+            text-align: center;
+            margin: 20px 0;
+            font-weight: bold;
+        }
+        .preview {
+            width: 100%;
+            height: 300px;
+            background-color: #333;
+            border-radius: 8px;
+            margin: 20px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            position: relative;
+            overflow: hidden;
+        }
+        .fps-counter {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background-color: rgba(0,0,0,0.5);
+            color: white;
+            padding: 5px 10px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+        .hidden {
+            display: none;
+        }
+        select, input {
+            padding: 8px;
+            border-radius: 4px;
+            border: 1px solid #ddd;
+            margin: 5px 0;
+        }
+        .setting-row {
+            margin: 10px 0;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Optimize Ekran Kaydı</h1>
+        
+        <div class="preview">
+            <div class="fps-counter">FPS: <span id="fpsValue">0</span></div>
+            <p>Önizleme burada görüntülenecek</p>
+            <canvas id="previewCanvas" class="hidden"></canvas>
+        </div>
+        
+        <div class="status" id="statusText">
+            Kayıt başlatılmadı
+        </div>
+        
+        <div class="control-panel">
+            <button id="startBtn">Kaydı Başlat</button>
+            <button id="stopBtn">Kaydı Durdur</button>
+            <button id="settingsBtn">Ayarlar</button>
+        </div>
+        
+        <div class="settings hidden" id="settingsPanel">
+            <h3>Kayıt Ayarları</h3>
+            
+            <div class="setting-row">
+                <label for="fpsSelect">FPS Değeri:</label>
+                <select id="fpsSelect">
+                    <option value="30">30 FPS (Dengeli)</option>
+                    <option value="60" selected>60 FPS (Akıcı)</option>
+                    <option value="24">24 FPS (Film)</option>
+                </select>
+            </div>
+            
+            <div class="setting-row">
+                <label for="qualitySelect">Video Kalitesi:</label>
+                <select id="qualitySelect">
+                    <option value="high">Yüksek Kalite</option>
+                    <option value="medium" selected>Orta Kalite (Önerilen)</option>
+                    <option value="low">Düşük Kalite (Performans)</option>
+                </select>
+            </div>
+            
+            <div class="setting-row">
+                <label for="resolutionSelect">Çözünürlük:</label>
+                <select id="resolutionSelect">
+                    <option value="1080">1080p</option>
+                    <option value="720" selected>720p (Önerilen)</option>
+                    <option value="480">480p</option>
+                </select>
+            </div>
+            
+            <div class="setting-row">
+                <label for="optimizeCheckbox">Performans Optimizasyonu:</label>
+                <input type="checkbox" id="optimizeCheckbox" checked>
+                <span>FPS sabitleme ve optimizasyon etkinleştir</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elementleri
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const settingsBtn = document.getElementById('settingsBtn');
+        const settingsPanel = document.getElementById('settingsPanel');
+        const statusText = document.getElementById('statusText');
+        const fpsValue = document.getElementById('fpsValue');
+        const previewCanvas = document.getElementById('previewCanvas');
+        
+        // Kayıt durumu
+        let isRecording = false;
+        let mediaRecorder;
+        let recordedChunks = [];
+        let fpsInterval;
+        let lastFrameTime = 0;
+        let frameCount = 0;
+        let lastFpsUpdate = 0;
+        
+        // Ayarlar
+        let settings = {
+            fps: 60,
+            quality: 'medium',
+            resolution: '720',
+            optimize: true
+        };
+        
+        // Ayarlar panelini aç/kapa
+        settingsBtn.addEventListener('click', () => {
+            settingsPanel.classList.toggle('hidden');
+        });
+        
+        // Kaydı başlat
+        startBtn.addEventListener('click', async () => {
+            try {
+                // Ayarları güncelle
+                updateSettings();
+                
+                // Ekran kaynağını al
+                const stream = await navigator.mediaDevices.getDisplayMedia({
+                    video: {
+                        frameRate: settings.fps,
+                        width: { ideal: getResolutionWidth() },
+                        height: { ideal: getResolutionHeight() }
+                    },
+                    audio: true
+                });
+                
+                // MediaRecorder oluştur
+                mediaRecorder = new MediaRecorder(stream, {
+                    mimeType: 'video/webm;codecs=vp9',
+                    videoBitsPerSecond: getBitrate()
+                });
+                
+                // Kayıt olayları
+                mediaRecorder.ondataavailable = (event) => {
+                    if (event.data.size > 0) {
+                        recordedChunks.push(event.data);
+                    }
+                };
+                
+                mediaRecorder.onstop = () => {
+                    saveRecording();
+                };
+                
+                // Kaydı başlat
+                mediaRecorder.start(1000); // Her 1 saniyede bir veri topla
+                isRecording = true;
+                
+                // UI güncelleme
+                startBtn.style.display = 'none';
+                stopBtn.style.display = 'block';
+                statusText.textContent = `Kayıt devam ediyor - ${settings.fps} FPS`;
+                
+                // Önizleme ayarla
+                setupPreview(stream);
+                
+                // FPS takibi başlat
+                startFpsTracking();
+                
+            } catch (error) {
+                console.error('Kayıt başlatılamadı:', error);
+                statusText.textContent = 'Hata: ' + error.message;
+            }
+        });
+        
+        // Kaydı durdur
+        stopBtn.addEventListener('click', () => {
+            if (mediaRecorder && isRecording) {
+                mediaRecorder.stop();
+                isRecording = false;
+                
+                // Stream'deki tüm track'leri durdur
+                mediaRecorder.stream.getTracks().forEach(track => track.stop());
+                
+                // UI güncelleme
+                stopBtn.style.display = 'none';
+                startBtn.style.display = 'block';
+                statusText.textContent = 'Kayıt tamamlandı';
+                
+                // FPS takibini durdur
+                stopFpsTracking();
+            }
+        });
+        
+        // Ayarları güncelle
+        function updateSettings() {
+            settings.fps = parseInt(document.getElementById('fpsSelect').value);
+            settings.quality = document.getElementById('qualitySelect').value;
+            settings.resolution = document.getElementById('resolutionSelect').value;
+            settings.optimize = document.getElementById('optimizeCheckbox').checked;
+        }
+        
+        // Çözünürlük genişliğini hesapla
+        function getResolutionWidth() {
+            switch(settings.resolution) {
+                case '1080': return 1920;
+                case '720': return 1280;
+                case '480': return 854;
+                default: return 1280;
+            }
+        }
+        
+        // Çözünürlük yüksekliğini hesapla
+        function getResolutionHeight() {
+            switch(settings.resolution) {
+                case '1080': return 1080;
+                case '720': return 720;
+                case '480': return 480;
+                default: return 720;
+            }
+        }
+        
+        // Bitrate hesapla
+        function getBitrate() {
+            if (!settings.optimize) return 0; // Varsayılan bitrate
+            
+            switch(settings.quality) {
+                case 'high': return 8000000; // 8 Mbps
+                case 'medium': return 4000000; // 4 Mbps
+                case 'low': return 2000000; // 2 Mbps
+                default: return 4000000; // 4 Mbps
+            }
+        }
+        
+        // Önizleme ayarla
+        function setupPreview(stream) {
+            previewCanvas.classList.remove('hidden');
+            const ctx = previewCanvas.getContext('2d');
+            
+            // Canvas boyutlarını ayarla
+            previewCanvas.width = previewCanvas.parentElement.clientWidth;
+            previewCanvas.height = previewCanvas.parentElement.clientHeight;
+            
+            // Video element oluştur
+            const video = document.createElement('video');
+            video.srcObject = stream;
+            video.play();
+            
+            // Çizim fonksiyonu
+            function drawVideoFrame() {
+                if (!isRecording) return;
+                
+                const now = performance.now();
+                frameCount++;
+                
+                // Belirlenen FPS'e göre çizim yap
+                if (settings.optimize) {
+                    const targetInterval = 1000 / settings.fps;
+                    if (now - lastFrameTime >= targetInterval) {
+                        ctx.drawImage(video, 0, 0, previewCanvas.width, previewCanvas.height);
+                        lastFrameTime = now - ((now - lastFrameTime) % targetInterval);
+                    }
+                } else {
+                    ctx.drawImage(video, 0, 0, previewCanvas.width, previewCanvas.height);
+                }
+                
+                requestAnimationFrame(drawVideoFrame);
+            }
+            
+            video.onplaying = () => {
+                drawVideoFrame();
+            };
+        }
+        
+        // FPS takibini başlat
+        function startFpsTracking() {
+            frameCount = 0;
+            lastFpsUpdate = performance.now();
+            fpsInterval = setInterval(updateFpsCounter, 1000);
+        }
+        
+        // FPS takibini durdur
+        function stopFpsTracking() {
+            clearInterval(fpsInterval);
+            fpsValue.textContent = '0';
+        }
+        
+        // FPS sayacını güncelle
+        function updateFpsCounter() {
+            const now = performance.now();
+            const elapsed = (now - lastFpsUpdate) / 1000; // saniye cinsinden
+            const fps = Math.round(frameCount / elapsed);
+            
+            fpsValue.textContent = fps;
+            
+            // Optimizasyon uyarısı
+            if (settings.optimize && Math.abs(fps - settings.fps) > 5) {
+                fpsValue.style.color = 'red';
+                statusText.textContent = `Uyarı: FPS hedeften sapıyor (${fps} / ${settings.fps})`;
+            } else {
+                fpsValue.style.color = 'white';
+                if (isRecording) {
+                    statusText.textContent = `Kayıt devam ediyor - ${settings.fps} FPS`;
+                }
+            }
+            
+            // Sayaçları sıfırla
+            frameCount = 0;
+            lastFpsUpdate = now;
+        }
+        
+        // Kaydı kaydet
+        function saveRecording() {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.style.display = 'none';
+            a.href = url;
+            a.download = `ekran-kaydi-${new Date().toISOString().slice(0,19)}.webm`;
+            document.body.appendChild(a);
+            a.click();
+            
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 100);
+            
+            recordedChunks = [];
+        }
+    </script>
+</body>
+  </html>
